@@ -1,0 +1,288 @@
+// This file is a part of the Ironbrew3 obfuscation software, see LICENSE for details. 
+
+using System.Collections.Immutable;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
+using Loretta.CodeAnalysis;
+using Loretta.CodeAnalysis.Lua;
+using Loretta.CodeAnalysis.Lua.Syntax;
+
+namespace Ironbrew3.Core.Obfuscator.SyntaxTree.ScriptRewriters;
+
+internal class LiteralStringCollector : LuaSyntaxRewriter
+{
+    private static readonly Encoding LuaEncoding = Encoding.GetEncoding(28591);
+    private int _stringIndex = 0;
+    private readonly Dictionary<string, int> _literalStrings;
+
+    private LiteralStringCollector()
+    {
+        _literalStrings = new Dictionary<string, int>();
+    }
+    
+
+    public override SyntaxNode? VisitLiteralExpression(LiteralExpressionSyntax node)
+    {
+        
+        // if the string is '#', pass
+        if (node.IsKind(SyntaxKind.StringLiteralExpression) && node.Token.ValueText == "#") 
+            return base.VisitLiteralExpression(node);
+        
+        int index;
+        if (_literalStrings.TryGetValue(node.Token.ValueText, out var value))
+        {
+            index = value;
+        } else if (node.IsKind(SyntaxKind.StringLiteralExpression))
+        {
+            index = _stringIndex++;
+            _literalStrings.Add(node.Token.ValueText, index);
+        }
+        else return node;
+        
+        
+        //base.VisitLiteralExpression(node);
+        return (ExpressionSyntax)SyntaxFactory.IdentifierName($"STRING_INDEX_{index}");
+    }
+    
+    public static (ImmutableDictionary<string, int>, SyntaxNode) Collect(SyntaxNode node)
+    {
+        var collector = new LiteralStringCollector();
+        var newNode = collector.Visit(node);
+
+        return (collector._literalStrings.ToImmutableDictionary(), newNode);
+    }
+}
+
+internal class LiteralNumberRewriter : LuaSyntaxRewriter
+{
+    private int _numberIndex = 0;
+    private readonly List<double> _varargNumbers = [];
+
+    private LiteralNumberRewriter()
+    {
+        for (var i = 0; i < RandomNumberGenerator.GetInt32(10, 20); i++)
+        {
+            _varargNumbers.Add(RandomNumberGenerator.GetInt32(-2147483647, 2147483647));
+        }
+    }
+
+    public override SyntaxNode? VisitStatementList(StatementListSyntax node)
+    {
+        if (node.Parent is CompilationUnitSyntax)
+            return base.VisitStatementList(node);
+        else
+            return node;
+    }
+
+    public override ExpressionSyntax VisitLiteralExpression(LiteralExpressionSyntax node)
+    {
+        if (node.IsKind(SyntaxKind.NumericalLiteralExpression) && node.Token.Value is double)
+        {
+            var index = RandomNumberGenerator.GetInt32(0, _varargNumbers.Count);
+            var value = _varargNumbers[index];
+            var indexExpression = SyntaxFactory.ElementAccessExpression(
+                SyntaxFactory.ParenthesizedExpression(
+                    SyntaxFactory.TableConstructorExpression(
+                        SyntaxFactory.SeparatedList<TableFieldSyntax>(new[] { SyntaxFactory.UnkeyedTableField(SyntaxFactory.VarArgExpression()) })
+                    )
+                ),
+                SyntaxFactory.LiteralExpression(SyntaxKind.NumericalLiteralExpression, SyntaxFactory.Literal(index + 1))
+            );
+
+            switch (RandomNumberGenerator.GetInt32(0, 2))
+            {
+                // Todo add different index cases
+                default:
+                    double newVal;
+                    if (value < (double)node.Token.Value)
+                    {
+                        newVal = (double)node.Token.Value - value;
+                        return SyntaxFactory.ParenthesizedExpression(SyntaxFactory.BinaryExpression(SyntaxKind.AddExpression, indexExpression,
+                            SyntaxFactory.Token(SyntaxKind.PlusToken),
+                            SyntaxFactory.LiteralExpression(SyntaxKind.NumericalLiteralExpression,
+                                SyntaxFactory.Literal(newVal))));
+                    }
+                    else
+                    {
+                        newVal = value - (double)node.Token.Value;
+                        return SyntaxFactory.ParenthesizedExpression(SyntaxFactory.BinaryExpression(SyntaxKind.SubtractExpression, indexExpression,
+                            SyntaxFactory.Token(SyntaxKind.MinusToken),
+                            SyntaxFactory.LiteralExpression(SyntaxKind.NumericalLiteralExpression,
+                                SyntaxFactory.Literal(newVal))));
+                    }
+
+                    break;
+                    
+            }
+        }
+        else return node;
+    }
+    
+    public static (ImmutableArray<double>, SyntaxNode) Collect(SyntaxNode node)
+    {
+        var collector = new LiteralNumberRewriter();
+        var newNode = collector.Visit(node);
+
+        return ([..collector._varargNumbers], newNode);
+    }
+}
+
+internal class StringThing : LuaSyntaxRewriter
+{
+    private readonly Dictionary<int, (int, int, int)> _stringMap;
+    //private string _string;
+    
+    private StringThing(Dictionary<int, (int, int, int)> stringMap)
+    {
+        _stringMap = stringMap;
+        //_string = str;
+    }
+
+    public override ExpressionSyntax VisitIdentifierName(IdentifierNameSyntax node)
+    {
+        var match = Regex.Match(node.Name, @"STRING_INDEX_(\d+)");
+        if (match.Success)
+        {
+            var index = match.Groups[1].Value;
+            var x = _stringMap[int.Parse(index)];
+            //ALL_STRINGS_PARAMETER
+            
+            return SyntaxFactory.FunctionCallExpression(SyntaxFactory.IdentifierName("GET_STRING"), 
+                SyntaxFactory.ExpressionListFunctionArgument(SyntaxFactory.SeparatedList(
+                    new List<ExpressionSyntax>()
+                    {
+                        SyntaxFactory.LiteralExpression(SyntaxKind.NumericalLiteralExpression, SyntaxFactory.Literal(x.Item1+1)),
+                        SyntaxFactory.LiteralExpression(SyntaxKind.NumericalLiteralExpression, SyntaxFactory.Literal(x.Item2)),
+                        SyntaxFactory.LiteralExpression(SyntaxKind.NumericalLiteralExpression, SyntaxFactory.Literal(x.Item3))
+                    }
+                ))
+                );
+
+        }
+        return node;
+    }
+    
+    public static SyntaxNode Rewrite(SyntaxNode node, Dictionary<int, (int, int, int)> stringMap)
+    {
+        var collector = new StringThing(stringMap);
+        var newNode = collector.Visit(node);
+        return newNode;
+    }
+}
+
+
+public class ScriptWrapper(Dictionary<NamedParameterSyntax, ExpressionSyntax> wrappedParameters)
+    : LuaSyntaxRewriter
+{
+    private static readonly Encoding LuaEncoding = Encoding.GetEncoding(28591);
+    private static byte[] XorStr(int key, byte[] bytes)
+    {
+        var newBytes =  new byte[bytes.Length];
+        for (var i = 0; i < bytes.Length; i++)
+        {
+            newBytes[i] = (byte)(bytes[i] ^ key);
+        }
+
+        //var strr = LuaEncoding.GetString(newBytes);
+        return newBytes;
+    }
+    
+    public override SyntaxNode VisitCompilationUnit(CompilationUnitSyntax node)
+    {
+        SyntaxNode newNode = base.VisitCompilationUnit(node) ?? throw new InvalidOperationException();
+        
+        var keys = wrappedParameters.Keys.ToList();
+        keys.ShuffleList();
+
+        var parameters = new List<ParameterSyntax>();
+        var arguments = new List<ExpressionSyntax>();
+
+        foreach (var parameter in keys)
+        {
+            parameters.Add(parameter);
+            arguments.Add(wrappedParameters[parameter]);
+        }
+        
+        // Wrap Strings inside shit
+
+        if (FeatureFlag.IsEnabled(Feature.XOR_AND_WRAP_STRINGS))
+        {
+            var (literalStrings, rewrittenNode) = LiteralStringCollector.Collect(node);
+
+            var allBytes = new List<byte>();
+            var stringMap = new Dictionary<int, (int, int, int)>();
+            var rnd = new Random();
+            
+            // Can make the "encryption" better. A harder exec flow
+            foreach (var literal in literalStrings)
+            {
+                var prvXorKey = rnd.Next(1, 254);
+                var prvXorBytes = XorStr(prvXorKey, LuaEncoding.GetBytes(literal.Key));
+                stringMap[literal.Value] = (allBytes.Count, prvXorBytes.Length - 1, prvXorKey);
+                
+                allBytes.AddRange(prvXorBytes);
+            }
+
+            var encrypted = new List<TableFieldSyntax>();
+            for (var i = 0; i < allBytes.Count; i++)
+            {
+                encrypted.Add(SyntaxFactory.UnkeyedTableField(SyntaxFactory.LiteralExpression(SyntaxKind.NumericalLiteralExpression, SyntaxFactory.Literal(allBytes[i]))));
+            }
+            
+            parameters.Add(SyntaxFactory.NamedParameter($"ALL_STRINGS_PARAMETER"));
+            
+            
+            arguments.Add(SyntaxFactory.TableConstructorExpression(SyntaxFactory.SeparatedList(encrypted)));
+
+            newNode = StringThing.Rewrite(rewrittenNode, stringMap);
+        }
+
+
+        if (FeatureFlag.IsEnabled(Feature.PUSH_NUMBERS_INSIDE_VARARG))
+        {
+            var (literalNumbers, rewrittenNode1) = LiteralNumberRewriter.Collect(newNode);
+            arguments.AddRange(literalNumbers.Select(t =>
+                SyntaxFactory.LiteralExpression(SyntaxKind.NumericalLiteralExpression, SyntaxFactory.Literal(t))));
+            
+            newNode = rewrittenNode1;
+        }
+
+
+        // TODO : Actually make this good. Laid a good foundation, I guess, before Im going absofuckinglutely crazy
+        var x = (CompilationUnitSyntax)LuaSyntaxTree.ParseText(@"
+local function GET_STRING(x, y, z)
+    local s = """"
+    for i = x, x+y do
+        local a = ALL_STRINGS_PARAMETER[i]
+        local b = z
+  
+        local r,p=0,1
+        while a>0 or b>0 do
+            if a%2~=b%2 then r=r+p end
+            a,b,p=math_floor(a/2),math_floor(b/2),p*2
+        end
+
+        s = s .. string_char(r)
+    end
+
+    return s
+end
+", new LuaParseOptions(LuaSyntaxOptions.Luau)).GetRoot();
+        
+        var body = ((CompilationUnitSyntax)newNode).Statements;
+        body = body.Update(body.Statements.InsertRange(0, x.Statements.Statements));
+        
+        return SyntaxFactory.CompilationUnit(SyntaxFactory.StatementList(
+            SyntaxFactory.ReturnStatement(
+                SyntaxFactory.SingletonSeparatedList<ExpressionSyntax>(
+                    SyntaxFactory.FunctionCallExpression(
+                        SyntaxFactory.ParenthesizedExpression(
+                            SyntaxFactory.AnonymousFunctionExpression(SyntaxFactory.ParameterList(SyntaxFactory.SeparatedList(parameters)).AddParameters(SyntaxFactory.VarArgParameter()), body)
+                        ),
+                        SyntaxFactory.ExpressionListFunctionArgument(SyntaxFactory.SeparatedList(arguments)))
+                )
+            )
+        ));
+    }
+}

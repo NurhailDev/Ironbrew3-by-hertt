@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <TargetFramework>net9.0</TargetFramework>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <None Update="Lua\**">
+            <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+        </None>
+    </ItemGroup>
+
+    <ItemGroup>
+      <PackageReference Include="Bogus" Version="35.6.3" />
+      <PackageReference Include="Discord.Net" Version="3.18.0-beta.3" />
+      <PackageReference Include="Loretta.CodeAnalysis.Lua" Version="0.2.14-nightly.5" />
+      <PackageReference Include="Loretta.CodeAnalysis.Lua.Experimental" Version="0.2.14-nightly.4" />
+    </ItemGroup>
+
+    <ItemGroup>
+      <Folder Include="Obfuscator\SyntaxTree\AstVmGenerator\Generators\What\Instructions\" />
+      <Folder Include="Obfuscator\SyntaxTree\AstVmGenerator\Generators\What\Instructions\Custom\" />
+    </ItemGroup>
+
+</Project>

@@ -1,0 +1,33 @@
+{
+  "source": "ironbrew3-main.zip",
+  "capabilities": [
+    {
+      "capability": "Ironbrew3 CLI obfuscation",
+      "source": "C# net9.0 + native luau-compile",
+      "outcome": "Preserve source; web terminal prepared",
+      "status": "pending",
+      "next_action": "Connect a separately hosted Ironbrew3 HTTP service"
+    },
+    {
+      "capability": "License and copyright",
+      "source": "LICENSE",
+      "outcome": "Preserve notices and free public usage",
+      "status": "verified",
+      "next_action": null
+    },
+    {
+      "capability": "Database, identities, external services, schedules, records",
+      "source": "Source inspection",
+      "outcome": "No such application capabilities detected",
+      "status": "not_applicable",
+      "next_action": null
+    },
+    {
+      "capability": "Web preview verification",
+      "source": "New web interface",
+      "outcome": "Desktop and 390px mobile browser checks passed; upload, copy, validation, dialogs, expand, logs and disconnected state exercised; 4 unit/routing tests passed",
+      "status": "verified",
+      "next_action": null
+    }
+  ]
+}
